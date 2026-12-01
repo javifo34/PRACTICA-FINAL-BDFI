@@ -5,6 +5,13 @@ set -euo pipefail
 source "$(dirname "$0")/env.sh"
 cd "$PROJECT_HOME"
 
+# Comprobaciones previas: sin esto el entrenamiento o la compilación fallan más adelante
+[ -x "$BDFI_VENV/bin/python" ] || { echo "ERROR: no existe el venv ($BDFI_VENV). Ejecuta antes: bash despliegue/00_instalar.sh"; exit 1; }
+[ -n "${SPARK_HOME:-}" ] && [ -x "$SPARK_HOME/bin/spark-submit" ] || { echo "ERROR: no encuentro Spark 4.1.1. Ejecuta antes: bash despliegue/00_instalar.sh"; exit 1; }
+command -v sbt >/dev/null || { echo "ERROR: no encuentro sbt. Ejecuta antes: bash despliegue/00_instalar.sh"; exit 1; }
+java -version 2>&1 | grep -q 'version "17' || echo "AVISO: no estás usando Java 17: $(java -version 2>&1 | head -1)"
+echo "Python del venv: $(python3 --version)"
+
 echo "== 1/5 Datos de entrenamiento y distancias"
 mkdir -p data
 [ -s data/simple_flight_delay_features.jsonl.bz2 ] || curl -fL -o data/simple_flight_delay_features.jsonl.bz2 http://s3.amazonaws.com/agile_data_science/simple_flight_delay_features.jsonl.bz2
@@ -15,7 +22,9 @@ echo "== 2/5 Entrenamiento del modelo (PySpark MLlib, 3-6 min)"
 if [ "${SALTAR_ENTRENAMIENTO:-0}" = "1" ] && [ -d models/spark_random_forest_classifier.flight_delays.5.0.bin ]; then
   echo "   (saltado: ya hay modelo en models/)"
 else
-  python3 resources/train_spark_mllib_model.py . 2>&1 | tee "$BDFI_LOGS/entrenamiento.log" | grep -E "Accuracy|Error|error" || true
+  python3 resources/train_spark_mllib_model.py . > "$BDFI_LOGS/entrenamiento.log" 2>&1 \
+    || { echo "ERROR en el entrenamiento. Últimas líneas de logs/entrenamiento.log:"; grep -v '^Picked' "$BDFI_LOGS/entrenamiento.log" | tail -25; exit 1; }
+  grep "Accuracy" "$BDFI_LOGS/entrenamiento.log"
 fi
 for m in arrival_bucketizer_2.0.bin numeric_vector_assembler.bin spark_random_forest_classifier.flight_delays.5.0.bin \
          string_indexer_model_Carrier.bin string_indexer_model_Origin.bin string_indexer_model_Dest.bin string_indexer_model_Route.bin; do

@@ -3,6 +3,7 @@
 # Uso: bash despliegue/probar_prediccion.sh [DepDelay] [Carrier] [FlightDate] [Origin] [Dest]
 DEP=${1:-5}; CARRIER=${2:-AA}; DATE=${3:-2016-12-25}; ORIG=${4:-ATL}; DEST=${5:-SFO}
 BASE=http://localhost:5001
+curl -s -o /dev/null "$BASE/flights/delays/predict_kafka" || { echo "ERROR: la web Flask no está arrancada en el puerto 5001. Ejecuta: bash despliegue/arrancar.sh (y mira que acabe con TODO ARRANCADO)"; exit 1; }
 R=$(curl -s -X POST "$BASE/flights/delays/predict/classify_realtime" \
   --data-urlencode "DepDelay=$DEP" --data-urlencode "Carrier=$CARRIER" --data-urlencode "FlightDate=$DATE" \
   --data-urlencode "Origin=$ORIG" --data-urlencode "Dest=$DEST" --data-urlencode "FlightNum=1519")

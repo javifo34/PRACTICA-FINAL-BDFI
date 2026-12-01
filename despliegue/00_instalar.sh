@@ -18,6 +18,8 @@ elif [ ! -d jdk-17 ]; then
   descarga "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.13%2B11/OpenJDK17U-jdk_x64_linux_hotspot_17.0.13_11.tar.gz" jdk17.tgz
   mkdir -p jdk-17 && tar xzf jdk17.tgz -C jdk-17 --strip-components=1
   echo "OK  Java 17 -> $BDFI_TOOLS/jdk-17"
+else
+  echo "OK  Java 17 ya instalado en $BDFI_TOOLS/jdk-17"
 fi
 
 # --- Spark 4.1.1 -------------------------------------------------------------
@@ -49,17 +51,26 @@ for c in python3.12 python3.11 python3.10 python3; do
     if [ "$v" -ge 310 ] && [ "$v" -le 312 ]; then PY="$c"; break; fi
   fi
 done
-if [ -z "$PY" ]; then
-  echo "ERROR: hace falta Python 3.10, 3.11 o 3.12 (Spark 4.1 no admite <3.10 y pyelasticsearch falla con 3.13)."
-  echo "       En Ubuntu: sudo apt install python3.12 python3.12-venv   (o usa conda)"
+REQ="$OLDPWD/requirements.txt"
+if [ -n "$PY" ] && [ ! -x venv/bin/python ]; then
+  "$PY" -m venv venv || { echo "AVISO: no se pudo crear el venv con $PY (falta python3-venv); pruebo con uv"; rm -rf venv; PY=""; }
+fi
+if [ -z "$PY" ] && [ ! -x venv/bin/python ]; then
+  # Tu sistema solo tiene Python 3.13+ (o < 3.10): descargamos un Python 3.12 aparte con uv, sin sudo.
+  echo ">> No hay Python 3.10-3.12 utilizable: instalo Python 3.12 con uv (sin sudo)"
+  export PATH="$HOME/.local/bin:$PATH"
+  command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+  uv venv --seed --python 3.12 venv
+fi
+v=$(venv/bin/python -c 'import sys; print("%d%02d" % sys.version_info[:2])')
+if [ "$v" -lt 310 ] || [ "$v" -gt 312 ]; then
+  echo "ERROR: $BDFI_TOOLS/venv usa Python $v (hace falta 3.10-3.12). Bórralo (rm -rf $BDFI_TOOLS/venv) y repite."
   exit 1
 fi
-if [ ! -x venv/bin/python ]; then
-  "$PY" -m venv venv || { echo "ERROR creando el venv. En Ubuntu: sudo apt install python3-venv (o ${PY}-venv)"; exit 1; }
-fi
-venv/bin/pip install -q --upgrade pip
-venv/bin/pip install -q -r "$OLDPWD/requirements.txt"
-echo "OK  venv Python ($("$PY" --version)) -> $BDFI_TOOLS/venv"
+venv/bin/python -m pip install -q --upgrade pip
+venv/bin/python -m pip install -q -r "$REQ"
+echo "OK  venv $(venv/bin/python --version) -> $BDFI_TOOLS/venv"
 
 # --- MongoDB -----------------------------------------------------------------
 if command -v mongod >/dev/null 2>&1; then
